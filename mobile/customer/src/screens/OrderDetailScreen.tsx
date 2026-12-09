@@ -219,22 +219,36 @@ function LiveTrackingCard({
     webRef.current?.injectJavaScript(`window.updateTrack(${JSON.stringify(payload)}); true;`)
   }, [mapReady, riderLoc?.lat, riderLoc?.lng, toShop, shopLat, shopLng, homeLat, homeLng])
 
-  // ETA: Directions result, else straight-line estimate at ~20 km/h.
-  let etaMins: number | null = null
+  // Before pickup the rider/shop still has to prepare + travel, so add a prep buffer.
+  const prePickup = ['pending', 'confirmed', 'packed', 'assigned'].includes(order.status)
+  const prepMins = order.status === 'pending' ? 15 : order.status === 'confirmed' ? 10 : order.status === 'packed' ? 5 : 3
+
+  // ETA to the customer: Directions result, else straight-line estimate at ~20 km/h.
+  let travelMins: number | null = null
   if (eta?.seconds != null) {
-    etaMins = Math.max(1, Math.round(eta.seconds / 60))
-  } else if (riderLoc && (home || shop)) {
-    const target = toShop && shop ? shop : home
-    if (target) etaMins = Math.max(1, Math.round((haversineKm(riderLoc, target) / 20) * 60))
+    travelMins = Math.max(1, Math.round(eta.seconds / 60))
+  } else {
+    const from = riderLoc ?? shop
+    if (from && home) travelMins = Math.max(1, Math.round((haversineKm(from, home) / 20) * 60))
   }
-  // After pickup the ETA is to home; before pickup it's to the shop, so add nothing — label it.
+  // While the rider is still heading to the shop, Directions measures rider->shop; add shop->home.
+  let etaMins: number | null = travelMins
+  if (etaMins !== null && toShop && shop && home) {
+    etaMins += Math.max(1, Math.round((haversineKm(shop, home) / 20) * 60))
+  }
+  if (etaMins !== null && prePickup && !riderLoc) etaMins += prepMins
   const etaLabel = etaMins === null ? '—' : `${etaMins} min${etaMins === 1 ? '' : 's'}`
 
   const headline =
-    order.status === 'assigned'        ? 'Rider is heading to the shop'
+    order.status === 'pending'         ? 'Waiting for the shop to confirm'
+    : order.status === 'confirmed'     ? 'Shop is preparing your order'
+    : order.status === 'packed'        ? 'Order packed, finding a rider'
+    : order.status === 'assigned'      ? 'Rider is heading to the shop'
     : order.status === 'picked_up'     ? 'Rider has picked up your order'
     :                                    'Your order is on the way'
-  const sub = riderLoc ? 'Live location updating' : 'Waiting for the rider to start moving'
+  const sub = riderLoc
+    ? 'Live location updating'
+    : prePickup ? 'Estimated delivery time' : 'Waiting for the rider to start moving'
 
   const onMessage = (e: any) => {
     try {
@@ -277,7 +291,7 @@ function LiveTrackingCard({
           <Text style={styles.trackSub}>{sub}</Text>
         </View>
         <View style={styles.etaBadge}>
-          <Text style={styles.etaBadgeLabel}>{toShop ? 'AT SHOP IN' : 'ARRIVING IN'}</Text>
+          <Text style={styles.etaBadgeLabel}>{order.status === 'picked_up' || order.status === 'out_for_delivery' ? 'ARRIVING IN' : 'DELIVERY IN'}</Text>
           <Text style={styles.etaBadgeValue}>{etaLabel}</Text>
         </View>
       </View>
@@ -469,7 +483,7 @@ export default function OrderDetailScreen() {
       </View>
 
       {/* ── Live GPS tracking card ────────────────────────────────────── */}
-      {LIVE_STATUSES.has(order.status) && (
+      {!isCancelled && order.status !== 'delivered' && (
         <LiveTrackingCard order={order} riderLoc={riderLoc} />
       )}
 

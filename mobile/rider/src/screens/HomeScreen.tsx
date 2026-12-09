@@ -82,9 +82,13 @@ export default function HomeScreen() {
     const startTracking = async () => {
       const { status } = await Location.requestForegroundPermissionsAsync()
       if (status !== 'granted') return
-      locationIntervalRef.current = setInterval(async () => {
+      const sendLocation = async () => {
         try {
-          const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High })
+          // Balanced is fast and reliable indoors; fall back to the last known fix if a
+          // fresh one is slow, so the customer's map always gets *something*.
+          let loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
+            .catch(() => Location.getLastKnownPositionAsync())
+          if (!loc) return
           const { latitude: lat, longitude: lng } = loc.coords
 
           // 1. REST → stores to Redis (used by /riders/:id/location endpoint)
@@ -101,7 +105,9 @@ export default function HomeScreen() {
             })
           }
         } catch {}
-      }, 5000)
+      }
+      sendLocation()                                         // first fix immediately
+      locationIntervalRef.current = setInterval(sendLocation, 5000)
     }
     startTracking()
 
