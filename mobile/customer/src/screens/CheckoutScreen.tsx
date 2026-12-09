@@ -8,6 +8,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Ionicons } from '@expo/vector-icons'
 import { orderApi, addressApi } from '../api/api'
 import { useCartStore } from '../store/cartStore'
+import { useLocationStore } from '../store/locationStore'
 import type { Address } from '../types'
 import type { RootStackParamList } from '../navigation'
 import { setMapPickCallback, type MapPickResult } from '../utils/mapPickCallback'
@@ -31,6 +32,9 @@ export default function CheckoutScreen() {
   const [notes, setNotes]                   = useState('')
   const [loading, setLoading]               = useState(false)
   const [loadingAddr, setLoadingAddr]       = useState(true)
+  const [showSaved, setShowSaved]         = useState(false)
+  const [saveThis, setSaveThis]           = useState(false)
+  const [saveLabel, setSaveLabel]         = useState<'Home' | 'Work' | 'Other'>('Home')
 
   const openMapPickerForCheckout = () => {
     setMapPickCallback((result) => {
@@ -46,16 +50,45 @@ export default function CheckoutScreen() {
       .then((res) => {
         const addrs: Address[] = res.data.data || []
         setAddresses(addrs)
-        const def = addrs.find((a) => a.is_default) ?? addrs[0]
-        if (def) setSelectedAddr(def)
+        // Default to the location chosen on the Home screen. Saved addresses stay
+        // hidden until the customer opens the "Saved addresses" section.
+        const home = useLocationStore.getState()
+        if (home.lat !== null && home.lng !== null && home.address) {
+          setMapPickedAddr({ address: home.address, lat: home.lat, lng: home.lng })
+          setSelectedAddr(null)
+        } else if (addrs.length === 0) {
+          setShowSaved(false)
+        }
       })
       .catch(() => {})
       .finally(() => setLoadingAddr(false))
   }, [])
 
+  const handleDeleteSaved = (addr: Address) => {
+    Alert.alert('Delete address', `Remove "${addr.label}" from your saved addresses?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete', style: 'destructive',
+        onPress: async () => {
+          try {
+            await addressApi.delete(addr.id)
+            setAddresses((prev) => prev.filter((a) => a.id !== addr.id))
+            if (selectedAddr?.id === addr.id) setSelectedAddr(null)
+          } catch {
+            Alert.alert('Error', 'Could not delete the address')
+          }
+        },
+      },
+    ])
+  }
+
   const handlePlaceOrders = async () => {
     if (!selectedAddr && !mapPickedAddr) {
       Alert.alert('Address required', 'Please select or pick a delivery address on the map.')
+      return
+    }
+    if (!selectedAddr && mapPickedAddr && saveThis && !pickHouseNo.trim()) {
+      Alert.alert('House / Flat No required', 'Enter your house or flat number to save this address.')
       return
     }
     setLoading(true)
@@ -88,6 +121,28 @@ export default function CheckoutScreen() {
         }
         const res = await orderApi.place(payload)
         if (res.data.data?.id) placedOrders.push(res.data.data.id)
+      }
+
+      // Optionally save the delivery location for next time (never blocks the order)
+      if (!selectedAddr && mapPickedAddr && saveThis) {
+        try {
+          const details = [
+            pickHouseNo.trim(),
+            pickFloor.trim() && `Floor ${pickFloor.trim()}`,
+            pickTower.trim() && `Tower ${pickTower.trim()}`,
+          ].filter(Boolean).join(', ')
+          const base = mapPickedAddr.street || mapPickedAddr.address
+          await addressApi.create({
+            label:   saveLabel,
+            street:  details ? `${details}, ${base}` : base,
+            city:    mapPickedAddr.city || 'Bengaluru',
+            state:   mapPickedAddr.state || 'Karnataka',
+            pincode: mapPickedAddr.pincode || '000000',
+            lat:     mapPickedAddr.lat,
+            lng:     mapPickedAddr.lng,
+            ...(pickLandmark.trim() ? { landmark: pickLandmark.trim() } : {}),
+          })
+        } catch {}
       }
 
       clearAll()
@@ -131,21 +186,6 @@ export default function CheckoutScreen() {
           <ActivityIndicator color={ORANGE} style={{ marginVertical: 16 }} />
         ) : (
           <>
-            {addresses.map((addr) => (
-              <TouchableOpacity
-                key={addr.id}
-                style={[styles.addrCard, selectedAddr?.id === addr.id && styles.addrCardSelected]}
-                onPress={() => { setSelectedAddr(addr); setMapPickedAddr(null) }}
-              >
-                <View style={[styles.radio, selectedAddr?.id === addr.id && styles.radioSelected]} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.addrLabel}>{addr.label}</Text>
-                  <Text style={styles.addrStreet}>{addr.street}</Text>
-                  <Text style={styles.addrCity}>{addr.city} - {addr.pincode}</Text>
-                </View>
-                {addr.is_default && <View style={styles.defaultBadge}><Text style={styles.defaultBadgeText}>Default</Text></View>}
-              </TouchableOpacity>
-            ))}
             {/* After map pick — show detail form */}
             {mapPickedAddr ? (
               <View style={styles.detailCard}>
@@ -189,14 +229,60 @@ export default function CheckoutScreen() {
                   placeholder="e.g. Near City Mall"
                   placeholderTextColor="#9ca3af"
                 />
+                                {/* Save this address */}
+                <TouchableOpacity style={styles.saveRow} onPress={() => setSaveThis((v) => !v)} activeOpacity={0.8}>
+                  <Ionicons name={saveThis ? 'checkbox' : 'square-outline'} size={20} color={ORANGE} />
+                  <Text style={styles.saveRowText}>Save this address for next time</Text>
+                </TouchableOpacity>
+                {saveThis && (
+                  <View style={styles.labelChips}>
+                    {(['Home', 'Work', 'Other'] as const).map((l) => (
+                      <TouchableOpacity
+                        key={l}
+                        style={[styles.labelChip, saveLabel === l && styles.labelChipActive]}
+                        onPress={() => setSaveLabel(l)}
+                      >
+                        <Text style={[styles.labelChipText, saveLabel === l && { color: '#fff' }]}>{l}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                )}
               </View>
             ) : (
               <TouchableOpacity style={styles.mapBtn} onPress={openMapPickerForCheckout}>
                 <Ionicons name="map" size={16} color={ORANGE} />
                 <Text style={styles.mapBtnText}>
-                  {addresses.length > 0 ? '+ Pick another location on map' : '📍 Pick delivery location on map'}
+                  📍 Pick delivery location on map
                 </Text>
               </TouchableOpacity>
+            )}
+
+            {/* Saved addresses — collapsed by default; tap to use, trash to delete */}
+            {addresses.length > 0 && (
+              <>
+                <TouchableOpacity style={styles.savedToggle} onPress={() => setShowSaved((v) => !v)} activeOpacity={0.8}>
+                  <Ionicons name="bookmark-outline" size={16} color="#374151" />
+                  <Text style={styles.savedToggleText}>Saved addresses ({addresses.length})</Text>
+                  <Ionicons name={showSaved ? 'chevron-up' : 'chevron-down'} size={16} color="#9ca3af" />
+                </TouchableOpacity>
+                {showSaved && addresses.map((addr) => (
+                  <TouchableOpacity
+                    key={addr.id}
+                    style={[styles.addrCard, selectedAddr?.id === addr.id && styles.addrCardSelected]}
+                    onPress={() => { setSelectedAddr(addr); setMapPickedAddr(null) }}
+                  >
+                    <View style={[styles.radio, selectedAddr?.id === addr.id && styles.radioSelected]} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.addrLabel}>{addr.label}</Text>
+                      <Text style={styles.addrStreet}>{addr.street}</Text>
+                      <Text style={styles.addrCity}>{addr.city} - {addr.pincode}</Text>
+                    </View>
+                    <TouchableOpacity onPress={() => handleDeleteSaved(addr)} hitSlop={10} style={{ padding: 6 }}>
+                      <Ionicons name="trash-outline" size={20} color="#ef4444" />
+                    </TouchableOpacity>
+                  </TouchableOpacity>
+                ))}
+              </>
             )}
           </>
         )}
@@ -265,6 +351,14 @@ const styles = StyleSheet.create({
   splitNotice:     { flexDirection: 'row', alignItems: 'flex-start', gap: 8, backgroundColor: '#eff6ff', padding: 12, borderRadius: 12, marginBottom: 16, borderWidth: 1, borderColor: '#bfdbfe' },
   splitNoticeText: { flex: 1, fontSize: 13, color: '#1d4ed8', lineHeight: 18 },
 
+  saveRow:         { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14 },
+  saveRowText:     { fontSize: 13, fontWeight: '600', color: '#374151' },
+  labelChips:      { flexDirection: 'row', gap: 8, marginTop: 10 },
+  labelChip:       { paddingHorizontal: 16, paddingVertical: 7, borderRadius: 20, borderWidth: 1, borderColor: '#fecaca', backgroundColor: '#fff' },
+  labelChipActive: { backgroundColor: ORANGE, borderColor: ORANGE },
+  labelChipText:   { fontSize: 13, fontWeight: '600', color: '#374151' },
+  savedToggle:     { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 4, marginTop: 6 },
+  savedToggleText: { flex: 1, fontSize: 14, fontWeight: '600', color: '#374151' },
   addrCard:         { backgroundColor: '#fff', borderRadius: 14, padding: 14, marginBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1.5, borderColor: '#e5e7eb' },
   addrCardSelected: { borderColor: ORANGE, backgroundColor: '#fff1f2' },
   radio:            { width: 18, height: 18, borderRadius: 9, borderWidth: 2, borderColor: '#d1d5db' },

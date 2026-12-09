@@ -10,6 +10,7 @@ import { productApi, shopApi, orderApi, getImageUrl } from '../api/api'
 import { useAuthStore } from '../store/authStore'
 import { useCartStore } from '../store/cartStore'
 import { setMapPickCallback } from '../utils/mapPickCallback'
+import { useLocationStore } from '../store/locationStore'
 import type { Shop } from '../types'
 import type { RootStackParamList } from '../navigation'
 import { RED, YELLOW } from '../theme'
@@ -322,6 +323,13 @@ export default function HomeScreen() {
   const [locError, setLocError]   = useState(false)
   const [recentItems, setRecentItems]   = useState<RecentItem[]>([])
   const [orderedShops, setOrderedShops] = useState<Shop[]>([])
+
+  // Share the chosen delivery location with Checkout (GPS or map-picked)
+  useEffect(() => {
+    if (coords && locLabel) {
+      useLocationStore.getState().setLocation({ lat: coords.lat, lng: coords.lng, address: locLabel })
+    }
+  }, [coords, locLabel])
 
   // ── Open location picker ─────────────────────────────────────────────────
   const openLocationPicker = () => {

@@ -25,6 +25,8 @@ export default function MapPickerScreen() {
   const navigation = useNavigation()
   const webViewRef = useRef<WebView>(null)
   const geocodeTimer = useRef<any>(null)
+  // Structured parts of the last geocoded address (street/city/state/pincode)
+  const partsRef = useRef({ street: '', city: '', state: '', pincode: '' })
 
   const [lat, setLat]             = useState(DEFAULT_LAT)
   const [lng, setLng]             = useState(DEFAULT_LNG)
@@ -113,11 +115,26 @@ export default function MapPickerScreen() {
       )
       const data = await res.json()
       if (data.results?.[0]) {
-        setAddress(data.results[0].formatted_address)
+        const r0 = data.results[0]
+        const comp = (type: string) =>
+          (r0.address_components || []).find((c: any) => c.types?.includes(type))?.long_name || ''
+        const city    = comp('locality') || comp('administrative_area_level_2')
+        const state   = comp('administrative_area_level_1')
+        const pincode = comp('postal_code')
+        // street = formatted address minus the trailing city / state / pincode / country parts
+        const street = String(r0.formatted_address)
+          .split(', ')
+          .filter((part: string) => part && part !== city && part !== 'India' &&
+                  !(state && part.startsWith(state)) && !(pincode && part.includes(pincode)))
+          .join(', ')
+        partsRef.current = { street: street || r0.formatted_address, city, state, pincode }
+        setAddress(r0.formatted_address)
       } else {
-        setAddress(`${latitude.toFixed(5)}, ${longitude.toFixed(5)}`)
+        partsRef.current = { street: '', city: '', state: '', pincode: '' }
+      setAddress(`${latitude.toFixed(5)}, ${longitude.toFixed(5)}`)
       }
     } catch {
+      partsRef.current = { street: '', city: '', state: '', pincode: '' }
       setAddress(`${latitude.toFixed(5)}, ${longitude.toFixed(5)}`)
     } finally {
       setGeocoding(false)
@@ -206,15 +223,17 @@ export default function MapPickerScreen() {
         setLng(loc.lng)
         moveTo(loc.lat, loc.lng)
         setQuery('')
-        // Geocode immediately after search selection
+        // Geocode after search selection (gives street/city/state/pincode)
         setAddress(place.description)
+        setGeocoding(true)
+        reverseGeocode(loc.lat, loc.lng)
       }
     } catch {}
   }
 
   const confirmLocation = () => {
     if (!address) { Alert.alert('Select a location first'); return }
-    callMapPickCallback({ address, lat, lng })
+    callMapPickCallback({ address, lat, lng, ...partsRef.current })
     navigation.goBack()
   }
 

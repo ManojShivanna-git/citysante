@@ -103,15 +103,18 @@ export const deleteAddress = async (req: AuthRequest, res: Response, next: NextF
     const existing = await query('SELECT * FROM addresses WHERE id = $1 AND user_id = $2', [id, userId])
     if (existing.rows.length === 0) throw createError('Address not found', 404)
 
+    // Past orders keep their own copy of the address (orders.delivery_address),
+    // so detach them from the saved row first — otherwise the FK blocks the delete.
+    await query('UPDATE orders SET delivery_address_id = NULL WHERE delivery_address_id = $1', [id])
     await query('DELETE FROM addresses WHERE id = $1', [id])
 
-    // If deleted address was default, promote the next one
+    // If deleted address was default, promote the oldest remaining one
     if (existing.rows[0].is_default) {
       await query(
         `UPDATE addresses SET is_default = TRUE
-         WHERE user_id = $1
-         ORDER BY created_at ASC
-         LIMIT 1`,
+         WHERE id = (
+           SELECT id FROM addresses WHERE user_id = $1 ORDER BY created_at ASC LIMIT 1
+         )`,
         [userId]
       )
     }
