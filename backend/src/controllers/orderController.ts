@@ -267,6 +267,7 @@ export const getOrderById = async (req: AuthRequest, res: Response, next: NextFu
     const orderResult = await query(
       `SELECT o.*,
         s.name AS shop_name, s.logo_url AS shop_logo, s.phone AS shop_phone,
+        s.lat AS shop_lat, s.lng AS shop_lng,
         u.name AS rider_name, u.phone AS rider_phone, u.profile_photo_url AS rider_photo
        FROM orders o
        JOIN shops s ON s.id = o.shop_id

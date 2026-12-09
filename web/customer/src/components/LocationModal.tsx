@@ -30,9 +30,9 @@ async function reverseGeocode(lat: number, lng: number): Promise<string> {
 export default function LocationModal({ onClose }: Props) {
   const { detect, setLocation, loading, lat: storeLat, lng: storeLng } = useLocationStore()
 
-  const [step, setStep]               = useState<Step>('search')
-  const [centerLat, setCenterLat]     = useState(storeLat)
-  const [centerLng, setCenterLng]     = useState(storeLng)
+  const [step, setStep]               = useState<Step>(storeLat && storeLng ? 'map' : 'search')
+  const [centerLat, setCenterLat]     = useState(storeLat || 12.9716)
+  const [centerLng, setCenterLng]     = useState(storeLng || 77.5946)
   const [address, setAddress]         = useState('')
   const [geocoding, setGeocoding]     = useState(false)
   const [confirming, setConfirming]   = useState(false)

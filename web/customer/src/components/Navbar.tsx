@@ -36,13 +36,12 @@ export default function Navbar() {
         <div className="h-16 flex items-center gap-4">
 
           {/* ── Logo ── */}
-          <Link to="/" className="flex items-center gap-2 shrink-0">
-            <div className="w-9 h-9 rounded-xl flex items-center justify-center shadow-sm bg-grad">
-              <span className="text-white text-base">🛒</span>
-            </div>
-            <span className="font-extrabold hidden sm:block text-lg tracking-tight text-grad">
-              Isanthe
-            </span>
+          <Link to="/" className="shrink-0" style={{ display: 'flex', alignItems: 'center', height: '100%' }}>
+            <img
+              src="/logo.png"
+              alt="Isanthe"
+              style={{ height: 36, width: 'auto', display: 'block', objectFit: 'contain' }}
+            />
           </Link>
 
           {/* ── Location ── */}

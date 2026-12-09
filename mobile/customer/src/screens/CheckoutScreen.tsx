@@ -77,10 +77,11 @@ export default function CheckoutScreen() {
             pickFloor.trim()   && `Floor ${pickFloor.trim()}`,
             pickTower.trim()   && `Tower ${pickTower.trim()}`,
           ].filter(Boolean).join(', ')
-          const streetWithDetails = details
-            ? `${details}, ${mapPickedAddr.street}`
-            : mapPickedAddr.street
-          payload.delivery_address = `${streetWithDetails}, ${mapPickedAddr.city}`
+          const baseAddr = mapPickedAddr.street || mapPickedAddr.address || ''
+          const streetWithDetails = details ? `${details}, ${baseAddr}` : baseAddr
+          payload.delivery_address = mapPickedAddr.city
+            ? `${streetWithDetails}, ${mapPickedAddr.city}`
+            : (streetWithDetails || mapPickedAddr.address || '')
           payload.delivery_lat     = mapPickedAddr.lat
           payload.delivery_lng     = mapPickedAddr.lng
           if (pickLandmark.trim()) payload.landmark = pickLandmark.trim()
@@ -151,7 +152,7 @@ export default function CheckoutScreen() {
                 {/* Location row */}
                 <View style={styles.detailLocRow}>
                   <Ionicons name="map-outline" size={14} color={ORANGE} />
-                  <Text style={styles.detailLocText} numberOfLines={1}>{mapPickedAddr.street}</Text>
+                  <Text style={styles.detailLocText} numberOfLines={1}>{mapPickedAddr.street || mapPickedAddr.address}</Text>
                   <TouchableOpacity onPress={openMapPickerForCheckout}>
                     <Text style={styles.changeText}>Change</Text>
                   </TouchableOpacity>

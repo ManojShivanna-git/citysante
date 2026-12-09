@@ -6,6 +6,7 @@ import {
 import { useFocusEffect, useRoute } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { io, Socket } from 'socket.io-client'
+import { WebView } from 'react-native-webview'
 import { orderApi, API_BASE } from '../api/api'
 import * as SecureStore from 'expo-secure-store'
 import type { Order } from '../types'
@@ -85,97 +86,232 @@ function fmt(val: any): string {
   return isNaN(n) ? '0.00' : n.toFixed(2)
 }
 
-// ─── GPS Trail Section ───────────────────────────────────────────────────────
-function RiderLocationCard({
-  riderLoc, riderPath,
-}: {
-  riderLoc: { lat: number; lng: number; updated_at: string } | null
-  riderPath: GpsPoint[]
-}) {
-  const secsAgo = riderLoc
-    ? Math.round((Date.now() - new Date(riderLoc.updated_at).getTime()) / 1000)
-    : null
-  const freshLabel = secsAgo === null ? null
-    : secsAgo < 10  ? 'Just now'
-    : secsAgo < 60  ? `${secsAgo}s ago`
-    : `${Math.round(secsAgo / 60)}m ago`
+// ─── Live tracking card (map + ETA + rider) ──────────────────────────────────
+const GMAPS_KEY = 'AIzaSyA6Gm_6407ncfVIk7Z_rB_LIvEIkLhTN1g'
 
-  // Build Google Maps route URL from trail waypoints (max 25 waypoints)
-  const openRoute = () => {
-    if (!riderLoc) return
-    const { lat, lng } = riderLoc
-    if (riderPath.length < 2) {
-      Linking.openURL(`https://maps.google.com/?q=${lat},${lng}`)
-      return
+function toNum(v: any): number | null {
+  const n = Number(v)
+  return v === null || v === undefined || v === '' || isNaN(n) ? null : n
+}
+
+function haversineKm(a: GpsPoint, b: GpsPoint) {
+  const R = 6371, rad = (x: number) => (x * Math.PI) / 180
+  const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng)
+  const h = Math.sin(dLat / 2) ** 2 +
+    Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2
+  return 2 * R * Math.asin(Math.sqrt(h))
+}
+
+// Built once — never rebuilt on state change (a new source would reload the WebView).
+const TRACK_HTML = `<!DOCTYPE html>
+<html><head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body,#map{width:100%;height:100%}
+</style></head>
+<body><div id="map"></div>
+<script>
+  var map, riderM, shopM, homeM, line, dirSvc, lastRoute = 0, lastFrom = null, fitted = false;
+  function pin(color, glyph) {
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="48" viewBox="0 0 40 48">' +
+      '<path d="M20 47C20 47 3 29 3 18a17 17 0 0 1 34 0c0 11-17 29-17 29z" fill="' + color + '" stroke="white" stroke-width="2.5"/>' +
+      '<text x="20" y="25" font-size="16" text-anchor="middle">' + glyph + '</text></svg>';
+    return { url: 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg),
+             scaledSize: new google.maps.Size(36, 43), anchor: new google.maps.Point(18, 43) };
+  }
+  function riderIcon() {
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44">' +
+      '<circle cx="22" cy="22" r="19" fill="#111827" stroke="white" stroke-width="3"/>' +
+      '<text x="22" y="29" font-size="20" text-anchor="middle">\\uD83D\\uDEF5</text></svg>';
+    return { url: 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg),
+             scaledSize: new google.maps.Size(40, 40), anchor: new google.maps.Point(20, 20) };
+  }
+  function initMap() {
+    map = new google.maps.Map(document.getElementById('map'), {
+      center: { lat: 12.9716, lng: 77.5946 }, zoom: 15,
+      disableDefaultUI: true, gestureHandling: 'greedy', clickableIcons: false
+    });
+    dirSvc = new google.maps.DirectionsService();
+    line = new google.maps.Polyline({ map: map, strokeColor: '#dc2626', strokeWeight: 5, strokeOpacity: 0.9 });
+    window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'ready' }));
+  }
+  function send(o) { window.ReactNativeWebView.postMessage(JSON.stringify(o)); }
+
+  // d = { rider:{lat,lng}|null, shop:{lat,lng}|null, home:{lat,lng}|null, toShop:bool }
+  window.updateTrack = function (d) {
+    if (!map) return;
+    var pts = [];
+    if (d.home) {
+      if (!homeM) homeM = new google.maps.Marker({ map: map, icon: pin('#111827', '\\uD83C\\uDFE0'), zIndex: 3 });
+      homeM.setPosition(d.home); pts.push(d.home);
     }
-    // Take every Nth point to stay under 25 waypoint limit
-    const stride = Math.max(1, Math.floor(riderPath.length / 23))
-    const waypts = riderPath
-      .filter((_, i) => i % stride === 0)
-      .slice(0, 23)
-      .map((p) => `${p.lat},${p.lng}`)
-      .join('|')
-    const start = riderPath[0]
-    Linking.openURL(
-      `https://maps.google.com/maps?saddr=${start.lat},${start.lng}` +
-      `&daddr=${lat},${lng}` +
-      (waypts ? `&waypoints=${waypts}` : '')
-    )
+    if (d.shop) {
+      if (!shopM) shopM = new google.maps.Marker({ map: map, icon: pin('#dc2626', '\\uD83C\\uDFEA'), zIndex: 2 });
+      shopM.setPosition(d.shop); pts.push(d.shop);
+    }
+    if (d.rider) {
+      if (!riderM) riderM = new google.maps.Marker({ map: map, icon: riderIcon(), zIndex: 5 });
+      riderM.setPosition(d.rider); pts.push(d.rider);
+    }
+    if (!fitted && pts.length) {
+      fitted = true;
+      if (pts.length === 1) { map.setCenter(pts[0]); map.setZoom(16); }
+      else {
+        var b = new google.maps.LatLngBounds();
+        pts.forEach(function (p) { b.extend(p); });
+        map.fitBounds(b, 60);
+      }
+    }
+    // Route: rider -> (shop if not picked up yet) -> home. Throttled.
+    var from = d.rider || d.shop, to = d.toShop && d.shop ? d.shop : d.home;
+    if (!from || !to) return;
+    var now = Date.now();
+    var moved = !lastFrom || Math.abs(from.lat - lastFrom.lat) + Math.abs(from.lng - lastFrom.lng) > 0.0003;
+    if (!moved && now - lastRoute < 30000) return;
+    lastRoute = now; lastFrom = from;
+    dirSvc.route({ origin: from, destination: to, travelMode: 'DRIVING' }, function (res, st) {
+      if (st === 'OK' && res.routes[0]) {
+        line.setOptions({ strokeOpacity: 0.9, icons: null });
+        line.setPath(res.routes[0].overview_path);
+        var leg = res.routes[0].legs[0];
+        send({ type: 'eta', seconds: leg.duration.value, meters: leg.distance.value });
+      } else {
+        line.setOptions({ strokeOpacity: 0, icons: [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: 1, scale: 3 }, offset: '0', repeat: '14px' }] });
+        line.setPath([from, to]);
+        send({ type: 'eta', seconds: null, meters: null });
+      }
+    });
+  };
+  window.recenter = function () {
+    var pts = [];
+    [riderM, shopM, homeM].forEach(function (m) { if (m) pts.push(m.getPosition()); });
+    if (!pts.length) return;
+    var b = new google.maps.LatLngBounds();
+    pts.forEach(function (p) { b.extend(p); });
+    map.fitBounds(b, 60);
+  };
+</script>
+<script src="https://maps.googleapis.com/maps/api/js?key=${GMAPS_KEY}&callback=initMap" async defer></script>
+</body></html>`
+
+function LiveTrackingCard({
+  order, riderLoc,
+}: {
+  order: Order
+  riderLoc: { lat: number; lng: number; updated_at: string } | null
+}) {
+  const webRef = useRef<WebView>(null)
+  const [mapReady, setMapReady] = useState(false)
+  const [eta, setEta] = useState<{ seconds: number | null; meters: number | null } | null>(null)
+
+  const addr: any = typeof order.delivery_address === 'object' ? order.delivery_address : null
+  const homeLat = toNum(addr?.lat), homeLng = toNum(addr?.lng)
+  const shopLat = toNum(order.shop_lat), shopLng = toNum(order.shop_lng)
+  const home = homeLat !== null && homeLng !== null ? { lat: homeLat, lng: homeLng } : null
+  const shop = shopLat !== null && shopLng !== null ? { lat: shopLat, lng: shopLng } : null
+  const toShop = order.status === 'assigned'   // rider still heading to the shop
+
+  // Push positions into the map without reloading it.
+  useEffect(() => {
+    if (!mapReady) return
+    const payload = { rider: riderLoc ? { lat: riderLoc.lat, lng: riderLoc.lng } : null, shop, home, toShop }
+    webRef.current?.injectJavaScript(`window.updateTrack(${JSON.stringify(payload)}); true;`)
+  }, [mapReady, riderLoc?.lat, riderLoc?.lng, toShop, shopLat, shopLng, homeLat, homeLng])
+
+  // ETA: Directions result, else straight-line estimate at ~20 km/h.
+  let etaMins: number | null = null
+  if (eta?.seconds != null) {
+    etaMins = Math.max(1, Math.round(eta.seconds / 60))
+  } else if (riderLoc && (home || shop)) {
+    const target = toShop && shop ? shop : home
+    if (target) etaMins = Math.max(1, Math.round((haversineKm(riderLoc, target) / 20) * 60))
+  }
+  // After pickup the ETA is to home; before pickup it's to the shop, so add nothing — label it.
+  const etaLabel = etaMins === null ? '—' : `${etaMins} min${etaMins === 1 ? '' : 's'}`
+
+  const headline =
+    order.status === 'assigned'        ? 'Rider is heading to the shop'
+    : order.status === 'picked_up'     ? 'Rider has picked up your order'
+    :                                    'Your order is on the way'
+  const sub = riderLoc ? 'Live location updating' : 'Waiting for the rider to start moving'
+
+  const onMessage = (e: any) => {
+    try {
+      const m = JSON.parse(e.nativeEvent.data)
+      if (m.type === 'ready') setMapReady(true)
+      if (m.type === 'eta') setEta({ seconds: m.seconds, meters: m.meters })
+    } catch {}
   }
 
+  const itemCount = order.items?.reduce((s: number, i: any) => s + Number(i.quantity ?? 0), 0) ?? 0
+
   return (
-    <View style={styles.card}>
-      {/* Header */}
-      <View style={styles.locHeader}>
-        <PulseDot color={riderLoc ? GREEN : '#f59e0b'} />
-        <Text style={[styles.cardTitle, { marginBottom: 0, marginLeft: 8, flex: 1 }]}>
-          🛵 {riderLoc ? 'Live Rider Tracking' : 'Assigning Rider…'}
-        </Text>
-        {freshLabel && <Text style={styles.locAge}>{freshLabel}</Text>}
+    <View style={styles.trackCard}>
+      <View style={styles.trackMapWrap}>
+        <WebView
+          ref={webRef}
+          source={{ html: TRACK_HTML, baseUrl: 'https://isanthe.com' }}
+          onMessage={onMessage}
+          javaScriptEnabled
+          domStorageEnabled
+          originWhitelist={['*']}
+          scrollEnabled={false}
+          style={{ flex: 1 }}
+        />
+        {!mapReady && (
+          <View style={styles.trackMapLoading}><ActivityIndicator color={RED} /></View>
+        )}
+        <TouchableOpacity
+          style={styles.recenterBtn}
+          onPress={() => webRef.current?.injectJavaScript('window.recenter(); true;')}
+          activeOpacity={0.8}
+        >
+          <Ionicons name="locate" size={18} color="#111827" />
+        </TouchableOpacity>
       </View>
 
-      {riderLoc ? (
-        <>
-          {/* Coordinates */}
-          <View style={styles.coordsRow}>
-            <Ionicons name="location" size={15} color={RED} />
-            <Text style={styles.coordsText}>
-              {riderLoc.lat.toFixed(5)}, {riderLoc.lng.toFixed(5)}
-            </Text>
+      <View style={styles.trackInfoRow}>
+        <View style={{ flex: 1, paddingRight: 12 }}>
+          <Text style={styles.trackHeadline}>{headline}</Text>
+          <Text style={styles.trackSub}>{sub}</Text>
+        </View>
+        <View style={styles.etaBadge}>
+          <Text style={styles.etaBadgeLabel}>{toShop ? 'AT SHOP IN' : 'ARRIVING IN'}</Text>
+          <Text style={styles.etaBadgeValue}>{etaLabel}</Text>
+        </View>
+      </View>
+
+      {order.rider_name && (
+        <View style={styles.trackRiderRow}>
+          <View style={styles.riderAvatar}>
+            <Ionicons name="person" size={20} color="#fff" />
           </View>
-
-          {/* Trail stats */}
-          {riderPath.length > 1 && (
-            <View style={styles.trailRow}>
-              {/* Visual mini-trail */}
-              <View style={styles.trailViz}>
-                {[...Array(Math.min(riderPath.length, 12))].map((_, i) => (
-                  <View
-                    key={i}
-                    style={[
-                      styles.trailDot,
-                      i === Math.min(riderPath.length, 12) - 1 && styles.trailDotActive,
-                    ]}
-                  />
-                ))}
-              </View>
-              <Text style={styles.trailLabel}>{riderPath.length} GPS pings collected</Text>
-            </View>
+          <View style={{ flex: 1, marginLeft: 12 }}>
+            <Text style={styles.trackRiderName}>{order.rider_name}</Text>
+            <Text style={styles.trackRiderRole}>Delivery Partner</Text>
+          </View>
+          {order.rider_phone && (
+            <TouchableOpacity
+              style={styles.riderCallBtn}
+              onPress={() => Linking.openURL(`tel:${order.rider_phone}`)}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="call" size={18} color={RED} />
+            </TouchableOpacity>
           )}
-
-          {/* Open in Maps */}
-          <TouchableOpacity style={styles.openMapsBtn} onPress={openRoute} activeOpacity={0.85}>
-            <Ionicons name="navigate-outline" size={15} color="#fff" />
-            <Text style={styles.openMapsBtnText}>
-              {riderPath.length > 1 ? 'Open Full Route in Google Maps' : 'Open in Google Maps'}
-            </Text>
-          </TouchableOpacity>
-        </>
-      ) : (
-        <View style={styles.waitingRow}>
-          <Text style={styles.waitingText}>Map will go live once the rider starts moving</Text>
         </View>
       )}
+
+      <View style={styles.trackSummaryRow}>
+        <View style={styles.summaryIcon}><Ionicons name="bag-handle-outline" size={20} color={RED} /></View>
+        <View style={{ flex: 1, marginLeft: 12 }}>
+          <Text style={styles.trackRiderName}>{itemCount} item{itemCount === 1 ? '' : 's'}</Text>
+          <Text style={styles.trackRiderRole} numberOfLines={1}>
+            Delivering to: {formatAddress(order.delivery_address)}
+          </Text>
+        </View>
+      </View>
     </View>
   )
 }
@@ -197,7 +333,7 @@ export default function OrderDetailScreen() {
 
   // GPS tracking — current pin + full breadcrumb trail
   const [riderLoc,  setRiderLoc]  = useState<{ lat: number; lng: number; updated_at: string } | null>(null)
-  const [riderPath, setRiderPath] = useState<GpsPoint[]>([])
+  const [, setRiderPath] = useState<GpsPoint[]>([])
   const socketRef = useRef<Socket | null>(null)
 
   const fetchOrder = async () => {
@@ -332,6 +468,11 @@ export default function OrderDetailScreen() {
         </Text>
       </View>
 
+      {/* ── Live GPS tracking card ────────────────────────────────────── */}
+      {LIVE_STATUSES.has(order.status) && (
+        <LiveTrackingCard order={order} riderLoc={riderLoc} />
+      )}
+
       {/* ── Progress tracker ──────────────────────────────────────────── */}
       {!isCancelled && (
         <View style={styles.progressCard}>
@@ -398,11 +539,6 @@ export default function OrderDetailScreen() {
           </View>
         )}
       </View>
-
-      {/* ── Live GPS tracking card ────────────────────────────────────── */}
-      {LIVE_STATUSES.has(order.status) && (
-        <RiderLocationCard riderLoc={riderLoc} riderPath={riderPath} />
-      )}
 
       {/* ── Items ────────────────────────────────────────────────────── */}
       <View style={styles.card}>
@@ -548,6 +684,24 @@ const styles = StyleSheet.create({
   submitRatingBtnText: { color: '#fff', fontSize: 15, fontWeight: '700' },
 
   // Live location card
+  // Live tracking card
+  trackCard:       { backgroundColor: '#fff', borderRadius: 20, marginHorizontal: 16, marginTop: 12, overflow: 'hidden', borderWidth: 1, borderColor: '#f0f0f0' },
+  trackMapWrap:    { height: 230, backgroundColor: '#f3f4f6' },
+  trackMapLoading: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: '#f3f4f6' },
+  recenterBtn:     { position: 'absolute', right: 10, bottom: 10, width: 38, height: 38, borderRadius: 19, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 1 } },
+  trackInfoRow:    { flexDirection: 'row', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: '#f3f4f6' },
+  trackHeadline:   { fontSize: 18, fontWeight: '800', color: '#111827' },
+  trackSub:        { fontSize: 12, color: '#6b7280', marginTop: 4 },
+  etaBadge:        { backgroundColor: RED, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, alignItems: 'center', minWidth: 96 },
+  etaBadgeLabel:   { color: 'rgba(255,255,255,0.85)', fontSize: 10, fontWeight: '700', letterSpacing: 0.5 },
+  etaBadgeValue:   { color: '#fff', fontSize: 18, fontWeight: '800', marginTop: 2 },
+  trackRiderRow:   { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#f3f4f6' },
+  riderAvatar:     { width: 44, height: 44, borderRadius: 22, backgroundColor: '#111827', alignItems: 'center', justifyContent: 'center' },
+  trackRiderName:  { fontSize: 15, fontWeight: '700', color: '#111827' },
+  trackRiderRole:  { fontSize: 12, color: '#6b7280', marginTop: 2 },
+  riderCallBtn:    { width: 42, height: 42, borderRadius: 21, backgroundColor: '#fef2f2', borderWidth: 1, borderColor: '#fecaca', alignItems: 'center', justifyContent: 'center' },
+  trackSummaryRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14 },
+  summaryIcon:     { width: 44, height: 44, borderRadius: 14, backgroundColor: '#fef2f2', alignItems: 'center', justifyContent: 'center' },
   locHeader:   { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
   coordsRow:   { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 },
   coordsText:  { fontSize: 13, color: '#374151', fontWeight: '600', flex: 1, fontVariant: ['tabular-nums'] },

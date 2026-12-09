@@ -18,8 +18,12 @@
       ],
       "config": {
         "googleMaps": {
-          "apiKey": "AIzaSyDomYDJ9arv0ZY4DM-CYChxPTmV82QgBBw"
+          "apiKey": "AIzaSyA6Gm_6407ncfVIk7Z_rB_LIvEIkLhTN1g"
         }
+      },
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#CC0000"
       },
       "icon": "./assets/icon.png"
     },
@@ -28,7 +32,7 @@
       "bundleIdentifier": "com.isanthe.customer",
       "googleServicesFile": "./GoogleService-Info.plist",
       "config": {
-        "googleMapsApiKey": "AIzaSyDomYDJ9arv0ZY4DM-CYChxPTmV82QgBBw"
+        "googleMapsApiKey": "AIzaSyA6Gm_6407ncfVIk7Z_rB_LIvEIkLhTN1g"
       }
     },
     "notification": {

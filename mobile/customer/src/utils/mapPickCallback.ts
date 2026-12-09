@@ -8,12 +8,14 @@
  */
 
 export interface MapPickResult {
-  street:  string
-  city:    string
-  state:   string
-  pincode: string
+  address: string   // full formatted address from geocoding
   lat:     number
   lng:     number
+  // legacy fields (optional, may be empty)
+  street?:  string
+  city?:    string
+  state?:   string
+  pincode?: string
 }
 
 type Callback = (result: MapPickResult) => void

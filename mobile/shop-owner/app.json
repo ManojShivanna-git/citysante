@@ -16,7 +16,7 @@
       "googleServicesFile": "./google-services.json",
       "config": {
         "googleMaps": {
-          "apiKey": "AIzaSyDomYDJ9arv0ZY4DM-CYChxPTmV82QgBBw"
+          "apiKey": "AIzaSyA6Gm_6407ncfVIk7Z_rB_LIvEIkLhTN1g"
         }
       },
       "permissions": [

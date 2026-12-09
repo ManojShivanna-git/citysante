@@ -327,7 +327,7 @@ export default function HomeScreen() {
   const openLocationPicker = () => {
     setMapPickCallback((result) => {
       setCoords({ lat: result.lat, lng: result.lng })
-      setLocLabel([result.street, result.city].filter(Boolean).join(', '))
+      setLocLabel(result.address || [result.street, result.city].filter(Boolean).join(', '))
       setLocError(false)
     })
     navigation.navigate('MapPicker')
@@ -344,14 +344,22 @@ export default function HomeScreen() {
           // coords stays null — prompt shown
           return
         }
-        const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
+        const pos = await Promise.race([
+          Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 8000))
+        ]) as any
         const { latitude, longitude } = pos.coords
         setCoords({ lat: latitude, lng: longitude })
         try {
-          const [place] = await Location.reverseGeocodeAsync({ latitude, longitude })
+          const [place] = await Promise.race([
+            Location.reverseGeocodeAsync({ latitude, longitude }),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 5000))
+          ]) as any
           if (place) {
             const parts = [place.name, place.district || place.city].filter(Boolean)
-            setLocLabel(parts.join(', '))
+            setLocLabel(parts.join(', ') || 'Current location')
+          } else {
+            setLocLabel('Current location')
           }
         } catch {
           setLocLabel('Current location')

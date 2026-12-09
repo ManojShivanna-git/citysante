@@ -105,7 +105,9 @@ export interface Order {
   shop_cover?: string | null
   shop_address: string
   shop_phone?: string | null
-  delivery_address: string | Record<string, string>
+  shop_lat?: number | string | null
+  shop_lng?: number | string | null
+  delivery_address: string | Record<string, any>
   items: OrderItem[]
   rider_name?: string
   rider_phone?: string

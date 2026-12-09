@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, ActivityIndicator } from 'react-native'
 import { WebView } from 'react-native-webview'
 import * as Location from 'expo-location'
 
-const GOOGLE_MAPS_KEY = 'AIzaSyDomYDJ9arv0ZY4DM-CYChxPTmV82QgBBw'
+const GOOGLE_MAPS_KEY = 'AIzaSyA6Gm_6407ncfVIk7Z_rB_LIvEIkLhTN1g'
 // Default center — Bangalore
 const DEFAULT_LAT = 12.9716
 const DEFAULT_LNG = 77.5946
