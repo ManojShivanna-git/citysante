@@ -49,24 +49,26 @@ function callPhone(phone: string) {
   Linking.openURL(`tel:${phone}`)
 }
 
-// Opens Google Maps turn-by-turn navigation. Falls back to browser if app not installed.
-function openMapsNavigation(address: string) {
-  const encoded = encodeURIComponent(address)
+type LatLng = { lat: number; lng: number }
+
+function toLatLng(lat: unknown, lng: unknown): LatLng | null {
+  const la = Number(lat), lo = Number(lng)
+  if (lat === null || lat === undefined || lat === '' || lng === null || lng === undefined || lng === '') return null
+  return isNaN(la) || isNaN(lo) ? null : { lat: la, lng: lo }
+}
+
+// Opens Google Maps turn-by-turn navigation. Uses exact coordinates when we have them
+// (an address string like "12, 31, Some Rd" is often geocoded to the wrong place).
+function openMapsNavigation(address: string, point?: LatLng | null) {
+  const dest = point ? `${point.lat},${point.lng}` : encodeURIComponent(address)
   const nativeUrl = Platform.OS === 'ios'
-    ? `maps:?daddr=${encoded}`
-    : `google.navigation:q=${encoded}`
+    ? `maps:?daddr=${dest}`
+    : `google.navigation:q=${dest}`
+  const webUrl = `https://maps.google.com/maps?daddr=${dest}&dirflg=d`
 
   Linking.canOpenURL(nativeUrl)
-    .then((supported) => {
-      if (supported) {
-        Linking.openURL(nativeUrl)
-      } else {
-        Linking.openURL(`https://maps.google.com/maps?daddr=${encoded}&dirflg=d`)
-      }
-    })
-    .catch(() => {
-      Linking.openURL(`https://maps.google.com/maps?daddr=${encoded}&dirflg=d`)
-    })
+    .then((supported) => Linking.openURL(supported ? nativeUrl : webUrl))
+    .catch(() => Linking.openURL(webUrl))
 }
 
 export default function ActiveOrderScreen() {
@@ -86,6 +88,9 @@ export default function ActiveOrderScreen() {
   const orderNum        = activeOrder.order_number || activeOrder.id.slice(0, 8).toUpperCase()
   const shopAddress     = formatAddress((activeOrder as any).shop_address)
   const deliveryAddress = formatAddress(activeOrder.delivery_address)
+  const da: any = typeof activeOrder.delivery_address === 'object' ? activeOrder.delivery_address : null
+  const deliveryPoint = toLatLng(da?.lat, da?.lng)
+  const shopPoint     = toLatLng((activeOrder as any).shop_lat, (activeOrder as any).shop_lng)
 
   const handleAdvance = async () => {
     if (!nextStatus) return
@@ -184,7 +189,7 @@ export default function ActiveOrderScreen() {
             </TouchableOpacity>
             {/* Navigate to shop — only when rider needs to go pick up */}
             {activeOrder.status === 'assigned' && shopAddress !== '—' && (
-              <TouchableOpacity style={[styles.navBtn, { backgroundColor: BLUE }]} onPress={() => openMapsNavigation(shopAddress)}>
+              <TouchableOpacity style={[styles.navBtn, { backgroundColor: BLUE }]} onPress={() => openMapsNavigation(shopAddress, shopPoint)}>
                 <Ionicons name="navigate" size={15} color="#fff" />
                 <Text style={styles.navBtnText}>Navigate to Pickup</Text>
               </TouchableOpacity>
@@ -213,7 +218,7 @@ export default function ActiveOrderScreen() {
             </TouchableOpacity>
             {/* Navigate to customer — once rider has picked up */}
             {(activeOrder.status === 'picked_up' || activeOrder.status === 'out_for_delivery') && deliveryAddress !== '—' && (
-              <TouchableOpacity style={[styles.navBtn, { backgroundColor: RED }]} onPress={() => openMapsNavigation(deliveryAddress)}>
+              <TouchableOpacity style={[styles.navBtn, { backgroundColor: RED }]} onPress={() => openMapsNavigation(deliveryAddress, deliveryPoint)}>
                 <Ionicons name="navigate" size={15} color="#fff" />
                 <Text style={styles.navBtnText}>Navigate to Customer</Text>
               </TouchableOpacity>

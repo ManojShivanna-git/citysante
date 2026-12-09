@@ -566,6 +566,7 @@ export const getRiderActiveOrder = async (req: AuthRequest, res: Response, next:
     const result = await query(
       `SELECT o.*,
         s.name AS shop_name, s.address AS shop_address, s.phone AS shop_phone,
+        s.lat AS shop_lat, s.lng AS shop_lng,
         u.name AS customer_name, u.phone AS customer_phone
        FROM orders o
        JOIN shops s ON s.id = o.shop_id
