@@ -1,4 +1,4 @@
-import { useCallback, useState, useEffect } from 'react'
+import { useCallback, useState, useEffect, useRef } from 'react'
 import {
   View, Text, ScrollView, TouchableOpacity, StyleSheet,
   ActivityIndicator, RefreshControl, Image,
@@ -321,6 +321,7 @@ export default function HomeScreen() {
   const [coords, setCoords]       = useState<{ lat: number; lng: number } | null>(null)
   const [locLabel, setLocLabel]   = useState<string>('')
   const [locError, setLocError]   = useState(false)
+  const pickedManually = useRef(false)   // set once the customer picks a place on the map
   const [recentItems, setRecentItems]   = useState<RecentItem[]>([])
   const [orderedShops, setOrderedShops] = useState<Shop[]>([])
 
@@ -334,6 +335,7 @@ export default function HomeScreen() {
   // ── Open location picker ─────────────────────────────────────────────────
   const openLocationPicker = () => {
     setMapPickCallback((result) => {
+      pickedManually.current = true
       setCoords({ lat: result.lat, lng: result.lng })
       setLocLabel(result.address || [result.street, result.city].filter(Boolean).join(', '))
       setLocError(false)
@@ -341,41 +343,73 @@ export default function HomeScreen() {
     navigation.navigate('MapPicker')
   }
 
-  // ── Get GPS location on mount ─────────────────────────────────────────────
+  // ── Get location on mount ─────────────────────────────────────────────────
+  // Built to work on weak signal / mobile data (no WiFi positioning): show the last known
+  // location immediately so shops load, then refine with a fresh fix when it arrives.
   useEffect(() => {
     const requestLocation = async () => {
+      const Location = require('expo-location')
+      const SecureStore = require('expo-secure-store')
+      let haveFix = false
+
+      // 0. Last session's location → shops load instantly
       try {
-        const Location = require('expo-location')
-        const { status } = await Location.requestForegroundPermissionsAsync()
-        if (status !== 'granted') {
-          setLocError(true)
-          // coords stays null — prompt shown
-          return
+        const saved = await SecureStore.getItemAsync('last_location')
+        if (saved) {
+          const p = JSON.parse(saved)
+          if (Number.isFinite(p.lat) && Number.isFinite(p.lng) && !pickedManually.current) {
+            setCoords({ lat: p.lat, lng: p.lng })
+            if (p.label) setLocLabel(p.label)
+            setLocError(false)
+            haveFix = true
+          }
         }
-        const pos = await Promise.race([
-          Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
-          new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 8000))
-        ]) as any
+      } catch {}
+
+      try {
+        const { status } = await Location.requestForegroundPermissionsAsync()
+        if (status !== 'granted') { if (!haveFix) setLocError(true); return }
+
+        // 1. Position cached by the OS (instant)
+        if (!haveFix && !pickedManually.current) {
+          const last = await Location.getLastKnownPositionAsync().catch(() => null)
+          if (last) {
+            setCoords({ lat: last.coords.latitude, lng: last.coords.longitude })
+            setLocError(false)
+            haveFix = true
+          }
+        }
+
+        // 2. Fresh fix — balanced first, then a low-accuracy (cell/network) fallback
+        const withTimeout = (p: Promise<any>, ms: number) =>
+          Promise.race([p, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))])
+        let pos: any = null
+        try {
+          pos = await withTimeout(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }), 12000)
+        } catch {
+          try {
+            pos = await withTimeout(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Low }), 10000)
+          } catch {}
+        }
+        if (!pos) { if (!haveFix) setLocError(true); return }
+        if (pickedManually.current) return          // customer already chose a place on the map
+
         const { latitude, longitude } = pos.coords
         setCoords({ lat: latitude, lng: longitude })
+        setLocError(false)
+
+        let label = 'Current location'
         try {
-          const [place] = await Promise.race([
-            Location.reverseGeocodeAsync({ latitude, longitude }),
-            new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 5000))
-          ]) as any
+          const [place] = await withTimeout(Location.reverseGeocodeAsync({ latitude, longitude }), 5000) as any
           if (place) {
             const parts = [place.name, place.district || place.city].filter(Boolean)
-            setLocLabel(parts.join(', ') || 'Current location')
-          } else {
-            setLocLabel('Current location')
+            label = parts.join(', ') || label
           }
-        } catch {
-          setLocLabel('Current location')
-        }
-        setLocError(false)
+        } catch {}
+        if (!pickedManually.current) setLocLabel(label)
+        SecureStore.setItemAsync('last_location', JSON.stringify({ lat: latitude, lng: longitude, label })).catch(() => {})
       } catch {
-        setLocError(true)
-        // coords stays null — prompt shown
+        if (!haveFix) setLocError(true)
       }
     }
     requestLocation()

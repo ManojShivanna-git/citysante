@@ -127,6 +127,19 @@ const TRACK_HTML = `<!DOCTYPE html>
     return { url: 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg),
              scaledSize: new google.maps.Size(40, 40), anchor: new google.maps.Point(20, 20) };
   }
+  // Smoothly move the rider marker to its new GPS position (instead of jumping).
+  var glideId = null;
+  function glideRider(to) {
+    var from = riderM.getPosition();
+    if (!from) { riderM.setPosition(to); return; }
+    var fLat = from.lat(), fLng = from.lng(), t0 = Date.now(), dur = 1500;
+    if (glideId) cancelAnimationFrame(glideId);
+    (function step() {
+      var k = Math.min(1, (Date.now() - t0) / dur);
+      riderM.setPosition({ lat: fLat + (to.lat - fLat) * k, lng: fLng + (to.lng - fLng) * k });
+      if (k < 1) glideId = requestAnimationFrame(step);
+    })();
+  }
   function initMap() {
     map = new google.maps.Map(document.getElementById('map'), {
       center: { lat: 12.9716, lng: 77.5946 }, zoom: 15,
@@ -151,8 +164,9 @@ const TRACK_HTML = `<!DOCTYPE html>
       shopM.setPosition(d.shop); pts.push(d.shop);
     }
     if (d.rider) {
-      if (!riderM) riderM = new google.maps.Marker({ map: map, icon: riderIcon(), zIndex: 5 });
-      riderM.setPosition(d.rider); pts.push(d.rider);
+      if (!riderM) { riderM = new google.maps.Marker({ map: map, icon: riderIcon(), zIndex: 5 }); riderM.setPosition(d.rider); }
+      else glideRider(d.rider);
+      pts.push(d.rider);
     }
     if (!fitted && pts.length) {
       fitted = true;

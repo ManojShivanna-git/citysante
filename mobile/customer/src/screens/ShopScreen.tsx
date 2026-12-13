@@ -34,27 +34,32 @@ export default function ShopScreen() {
   const [categories, setCategories] = useState<string[]>([])
   const [activeCat, setActiveCat] = useState<string>('All')
   const [loading, setLoading]     = useState(true)
+  const [loadError, setLoadError] = useState(false)
   const [galleryImgs, setGalleryImgs] = useState<{ id: string; image_url: string }[]>([])
   const [lightboxUri, setLightboxUri] = useState<string | null>(null)
 
+  const loadShop = useCallback(async () => {
+    setLoading(true)
+    setLoadError(false)
+    try {
+      const [shopRes, prodRes] = await Promise.all([
+        shopApi.getById(shopId),
+        productApi.getShopProducts(shopId),
+      ])
+      setShop(shopRes.data.data)
+      const prods: ShopProduct[] = prodRes.data.data || []
+      setProducts(prods)
+      const cats = ['All', ...Array.from(new Set(prods.map((p) => p.category_name).filter(Boolean)))]
+      setCategories(cats)
+    } catch {
+      setLoadError(true)
+    } finally { setLoading(false) }
+  }, [shopId])
+
   useFocusEffect(useCallback(() => {
     navigation.setOptions({ title: shopName })
-    const fetch = async () => {
-      try {
-        const [shopRes, prodRes] = await Promise.all([
-          shopApi.getById(shopId),
-          productApi.getShopProducts(shopId),
-        ])
-        setShop(shopRes.data.data)
-        const prods: ShopProduct[] = prodRes.data.data || []
-        setProducts(prods)
-        const cats = ['All', ...Array.from(new Set(prods.map((p) => p.category_name).filter(Boolean)))]
-        setCategories(cats)
-      } catch {}
-      finally { setLoading(false) }
-    }
-    fetch()
-  }, [shopId]))
+    loadShop()
+  }, [shopId, loadShop]))
 
   useEffect(() => {
     shopApi.getShopImages(shopId)
@@ -208,6 +213,16 @@ export default function ShopScreen() {
 
       {loading ? (
         <View style={styles.center}><ActivityIndicator color={RED} /></View>
+      ) : loadError ? (
+        <View style={styles.center}>
+          <Text style={styles.emptyText}>Couldn't load products. Check your connection.</Text>
+          <TouchableOpacity
+            onPress={loadShop}
+            style={{ marginTop: 14, backgroundColor: RED, paddingHorizontal: 22, paddingVertical: 10, borderRadius: 10 }}
+          >
+            <Text style={{ color: '#fff', fontWeight: '700' }}>Retry</Text>
+          </TouchableOpacity>
+        </View>
       ) : (
         <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 100 }}>
           {filtered.length === 0 ? (

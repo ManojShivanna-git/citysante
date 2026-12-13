@@ -35,6 +35,15 @@ const processQueue = (error: any, token: string | null) => {
 api.interceptors.response.use(
   (res) => res,
   async (error) => {
+    // Flaky mobile data: retry read requests that got no response (timeout / dropped connection)
+    const cfg = error.config
+    if (cfg && !error.response && String(cfg.method || 'get').toLowerCase() === 'get') {
+      cfg.__retryCount = (cfg.__retryCount || 0) + 1
+      if (cfg.__retryCount <= 2) {
+        await new Promise((r) => setTimeout(r, 800 * cfg.__retryCount))
+        return api(cfg)
+      }
+    }
     const original = error.config
     if (error.response?.status !== 401 || original._retry) {
       return Promise.reject(error)
