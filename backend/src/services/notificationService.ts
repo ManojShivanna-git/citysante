@@ -88,11 +88,13 @@ async function sendToToken(
   expoToken: string,
   title: string,
   body: string,
-  data?: Record<string, string>
+  data?: Record<string, string>,
+  opts?: { channelId?: string; sound?: string }
 ): Promise<string | null> {
   // Return the receipt ID so callers can verify delivery later
   try {
-    const channelId = data?.type ? (CHANNEL_MAP[data.type] ?? 'citysante_general') : 'isanthe_orders'
+    const channelId = opts?.channelId
+      ?? (data?.type ? (CHANNEL_MAP[data.type] ?? 'citysante_general') : 'isanthe_orders')
 
     const response = await fetch('https://exp.host/--/api/v2/push/send', {
       method:  'POST',
@@ -106,7 +108,7 @@ async function sendToToken(
         title,
         body,
         data:          data ?? {},
-        sound:         'default',
+        sound:         opts?.sound ?? 'default',
         priority:      'high',
         channelId,                   // Android 8+ notification channel
         badge:         1,
@@ -216,7 +218,10 @@ async function getUserToken(userId: string): Promise<string | null> {
 // Only returns token if the rider is currently on duty
 async function getRiderTokenIfOnDuty(riderId: string): Promise<string | null> {
   const res = await query(
-    'SELECT u.device_fcm_token, sr.is_on_duty FROM users u JOIN shop_riders sr ON sr.rider_id = u.id WHERE u.id = $1 LIMIT 1',
+    `SELECT u.device_fcm_token, rd.is_on_duty
+       FROM users u
+       JOIN rider_duty rd ON rd.rider_id = u.id
+      WHERE u.id = $1 LIMIT 1`,
     [riderId]
   )
   if (!res.rows[0]?.is_on_duty) return null
@@ -234,8 +239,24 @@ export async function notifyNewOrder(
 ) {
   const { title, body } = templates.new_order(orderNum, customerName, amount)
   const token = await getUserToken(shopOwnerId)
-  if (token) await sendToToken(token, title, body, { order_id: orderId, type: 'new_order' })
+  if (token) await sendToToken(token, title, body, { order_id: orderId, type: 'new_order' }, ALARM_NEW_ORDER)
   await saveNotification(shopOwnerId, title, body, 'new_order', orderId)
+}
+
+// ─── Loud alarm-style alerts (repeated by alertRepeater until handled) ────
+export const ALARM_NEW_ORDER    = { channelId: 'isanthe_new_orders',     sound: 'order_ring.wav' }
+export const ALARM_NEW_DELIVERY = { channelId: 'isanthe_new_deliveries', sound: 'delivery_ring.wav' }
+
+export async function ringShopOwner(shopOwnerId: string, orderId: string, orderNum: string, customerName: string, amount: string) {
+  const { title, body } = templates.new_order(orderNum, customerName, amount)
+  const token = await getUserToken(shopOwnerId)
+  if (token) await sendToToken(token, title, body, { order_id: orderId, type: 'new_order' }, ALARM_NEW_ORDER)
+}
+
+export async function ringRider(riderId: string, orderId: string, orderNum: string, shopName: string) {
+  const { title, body } = templates.rider_assigned(orderNum, shopName)
+  const token = await getRiderTokenIfOnDuty(riderId)
+  if (token) await sendToToken(token, title, body, { order_id: orderId, type: 'assigned' }, ALARM_NEW_DELIVERY)
 }
 
 export async function notifyPaymentDue(
@@ -303,7 +324,7 @@ export async function notifyOrderStatusChange(
       if (rider_id) {
         const { title: rt, body: rb } = templates.rider_assigned(order_number, shop_name || 'the shop')
         const rToken = await getRiderTokenIfOnDuty(rider_id)
-        if (rToken) await sendToToken(rToken, rt, rb, data)
+        if (rToken) await sendToToken(rToken, rt, rb, data, ALARM_NEW_DELIVERY)
         await saveNotification(rider_id, rt, rb, status, id)
       }
       break

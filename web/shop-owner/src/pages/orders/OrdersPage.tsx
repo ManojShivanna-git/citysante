@@ -102,6 +102,12 @@ export default function OrdersPage() {
     }
   }, [shop?.id])
 
+  // Duty status changes while the page is open — reload the rider list when an order is opened
+  // and after a failed assignment, so an off-duty rider can't be picked from a stale list.
+  const refreshRiders = () => {
+    riderApi.getShopRiders().then((res) => setRiders(res.data.data)).catch(() => {})
+  }
+
   const handleAdvance = async (order: Order) => {
     const next = STATUS_FLOW[order.status]
     if (!next) return
@@ -115,7 +121,7 @@ export default function OrdersPage() {
       toast.success(`Order updated to ${next}`)
       load()
       setSelected(null)
-    } catch {}
+    } catch { refreshRiders(); setRiderId('') }
   }
 
   const handleCancel = async (order: Order) => {
@@ -316,7 +322,7 @@ export default function OrdersPage() {
                     isChecked   && 'bg-brand-50 hover:bg-brand-50',
                     isDisabled  && 'opacity-50'
                   )}
-                  onClick={() => { setSelected(order); setRiderId(''); setCancelConfirm(false) }}>
+                  onClick={() => { setSelected(order); setRiderId(''); setCancelConfirm(false); refreshRiders() }}>
                   {/* Checkbox — click stops propagation so it doesn't open drawer */}
                   <button
                     onClick={(e) => toggleCheck(e, order)}

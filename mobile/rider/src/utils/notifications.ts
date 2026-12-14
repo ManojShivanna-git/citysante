@@ -37,6 +37,21 @@ export async function registerForPushNotifications(): Promise<string | null> {
 
   if (Platform.OS === 'android') {
     try {
+      await Notifications.setNotificationChannelAsync('isanthe_new_deliveries', {
+        name: 'New Delivery Alarm',
+        importance: Notifications.AndroidImportance.MAX,
+        sound: 'delivery_ring.wav',
+        vibrationPattern: [0, 600, 300, 600, 300, 600, 300, 600],
+        enableVibrate: true,
+        enableLights: true,
+        lightColor: '#f97316',
+        bypassDnd: true,
+        lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+        audioAttributes: {
+          usage: Notifications.AndroidAudioUsage.ALARM,
+          contentType: Notifications.AndroidAudioContentType.SONIFICATION,
+        },
+      })
       await Notifications.setNotificationChannelAsync('citysante_rider', {
         name: 'New Deliveries',
         importance: Notifications.AndroidImportance.MAX,

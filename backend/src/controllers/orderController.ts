@@ -495,6 +495,23 @@ export const updateOrderStatus = async (req: AuthRequest, res: Response, next: N
       throw createError('Order cannot be cancelled after a rider has been assigned', 400)
     }
 
+    // Assigning a rider: the rider must belong to this shop and be ON duty right now.
+    // (The shop apps grey out off-duty riders, but their list can be stale — enforce it here.)
+    if (status === 'assigned') {
+      if (!rider_id) throw createError('Select a rider to assign', 400)
+      const riderCheck = await query(
+        `SELECT COALESCE(rd.is_on_duty, FALSE) AS is_on_duty
+           FROM shop_riders sr
+           LEFT JOIN rider_duty rd ON rd.rider_id = sr.rider_id
+          WHERE sr.rider_id = $1 AND sr.shop_id = $2 AND sr.is_active = TRUE`,
+        [rider_id, order.shop_id]
+      )
+      if (riderCheck.rows.length === 0) throw createError('This rider is not part of your shop', 400)
+      if (!riderCheck.rows[0].is_on_duty) {
+        throw createError('This rider is off duty. Choose a rider who is on duty.', 400)
+      }
+    }
+
     const updateFields: string[] = ['status = $1', 'updated_at = NOW()']
     const params: unknown[]      = [status]
     let idx = 2

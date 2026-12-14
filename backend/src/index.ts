@@ -14,6 +14,7 @@ import pool from './config/database'
 import redis from './config/redis'
 import { startBillingCron } from './jobs/billingCron'
 import { startBadgeCron }   from './jobs/badgeCron'
+import { startAlertRepeater } from './jobs/alertRepeater'
 
 dotenv.config()
 
@@ -195,6 +196,7 @@ server.listen(PORT, async () => {
   `)
   startBillingCron()
   startBadgeCron()
+  startAlertRepeater()
 })
 
 export { io }

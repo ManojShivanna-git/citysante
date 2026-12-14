@@ -24,6 +24,22 @@ Notifications.setNotificationHandler({
 async function setupAndroidChannels() {
   if (Platform.OS !== 'android') return
   await Promise.all([
+    // Loud alarm for new orders (sound is fixed per channel ID, so this is a new ID)
+    Notifications.setNotificationChannelAsync('isanthe_new_orders', {
+      name: 'New Order Alarm',
+      importance: Notifications.AndroidImportance.MAX,
+      sound: 'order_ring.wav',
+      vibrationPattern: [0, 600, 300, 600, 300, 600, 300, 600],
+      enableVibrate: true,
+      enableLights: true,
+      lightColor: '#f97316',
+      bypassDnd: true,
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+      audioAttributes: {
+        usage: Notifications.AndroidAudioUsage.ALARM,
+        contentType: Notifications.AndroidAudioContentType.SONIFICATION,
+      },
+    }),
     Notifications.setNotificationChannelAsync('isanthe_orders', {
       name: 'Orders',
       importance: Notifications.AndroidImportance.MAX,

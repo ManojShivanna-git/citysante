@@ -30,7 +30,22 @@ export async function registerForPushNotifications(): Promise<string | null> {
   if (finalStatus !== 'granted') return null
 
   if (Platform.OS === 'android') {
-    // 'isanthe_orders' — new orders (must match channelId sent by backend)
+    await Notifications.setNotificationChannelAsync('isanthe_new_orders', {
+      name: 'New Order Alarm',
+      importance: Notifications.AndroidImportance.MAX,
+      sound: 'order_ring.wav',
+      vibrationPattern: [0, 600, 300, 600, 300, 600, 300, 600],
+      enableVibrate: true,
+      enableLights: true,
+      lightColor: '#f97316',
+      bypassDnd: true,
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+      audioAttributes: {
+        usage: Notifications.AndroidAudioUsage.ALARM,
+        contentType: Notifications.AndroidAudioContentType.SONIFICATION,
+      },
+    })
+    // 'isanthe_orders' — other order updates (must match channelId sent by backend)
     await Notifications.setNotificationChannelAsync('isanthe_orders', {
       name: 'New Orders',
       importance: Notifications.AndroidImportance.MAX,
