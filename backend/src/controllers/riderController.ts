@@ -4,43 +4,63 @@ import { AuthRequest } from '../types'
 import { createError } from '../middleware/errorHandler'
 import redis, { RedisKeys, TTL } from '../config/redis'
 
-// ─── Toggle Duty Status ───────────────────────────────────────────────────
+// ─── Duty Status ──────────────────────────────────────────────────────────
+// The app sends the state it WANTS ({ is_on_duty: true|false }) so a stale screen
+// can never flip the wrong way (the old blind toggle needed two taps after login).
+// Without a body it still flips, for older app builds.
+
+async function syncDutyRedis(riderId: string, isOnDuty: boolean) {
+  if (isOnDuty) {
+    await redis.set(RedisKeys.riderDuty(riderId), '1')
+  } else {
+    await redis.del(RedisKeys.riderDuty(riderId))
+    await redis.del(RedisKeys.riderLocation(riderId))
+  }
+}
 
 export const toggleDuty = async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const riderId = req.user?.userId!
+    const wanted = typeof req.body?.is_on_duty === 'boolean' ? req.body.is_on_duty : null
+
+    let isOnDuty: boolean
+    if (wanted === null) {
+      const cur = await query('SELECT is_on_duty FROM rider_duty WHERE rider_id = $1', [riderId])
+      isOnDuty = !(cur.rows[0]?.is_on_duty ?? false)
+    } else {
+      isOnDuty = wanted
+    }
 
     const result = await query(
-      `UPDATE rider_duty SET
-        is_on_duty = NOT is_on_duty,
-        went_on_duty_at  = CASE WHEN NOT is_on_duty THEN NOW() ELSE went_on_duty_at END,
-        went_off_duty_at = CASE WHEN is_on_duty THEN NOW() ELSE went_off_duty_at END,
-        updated_at = NOW()
-       WHERE rider_id = $1
+      `INSERT INTO rider_duty (rider_id, is_on_duty, went_on_duty_at)
+       VALUES ($1, $2::boolean, CASE WHEN $2::boolean THEN NOW() END)
+       ON CONFLICT (rider_id) DO UPDATE SET
+         is_on_duty       = $2::boolean,
+         went_on_duty_at  = CASE WHEN $2::boolean AND NOT rider_duty.is_on_duty THEN NOW() ELSE rider_duty.went_on_duty_at END,
+         went_off_duty_at = CASE WHEN NOT $2::boolean AND rider_duty.is_on_duty THEN NOW() ELSE rider_duty.went_off_duty_at END,
+         updated_at       = NOW()
        RETURNING is_on_duty`,
-      [riderId]
+      [riderId, isOnDuty]
     )
+    isOnDuty = result.rows[0].is_on_duty
 
-    if (result.rows.length === 0) {
-      // Create row if not exists
-      await query('INSERT INTO rider_duty (rider_id, is_on_duty) VALUES ($1, TRUE)', [riderId])
-    }
-
-    const isOnDuty = result.rows[0]?.is_on_duty ?? true
-
-    // Sync duty status to Redis
-    if (isOnDuty) {
-      await redis.set(RedisKeys.riderDuty(riderId), '1')
-    } else {
-      await redis.del(RedisKeys.riderDuty(riderId))
-      await redis.del(RedisKeys.riderLocation(riderId))
-    }
+    await syncDutyRedis(riderId, isOnDuty)
 
     res.json({
       success: true,
       message: `You are now ${isOnDuty ? 'ON' : 'OFF'} duty`,
       data: { is_on_duty: isOnDuty },
     })
+  } catch (err) {
+    next(err)
+  }
+}
+
+export const getDuty = async (req: AuthRequest, res: Response, next: NextFunction) => {
+  try {
+    const riderId = req.user?.userId!
+    const r = await query('SELECT is_on_duty FROM rider_duty WHERE rider_id = $1', [riderId])
+    res.json({ success: true, data: { is_on_duty: r.rows[0]?.is_on_duty ?? false } })
   } catch (err) {
     next(err)
   }

@@ -37,7 +37,7 @@
         }
       ],
       "expo-secure-store",
-      ["expo-notifications", { "sounds": ["./assets/sounds/delivery_ring.wav"] }]
+      ["expo-notifications", { "sounds": ["./assets/sounds/new_delivery_flute.wav"] }]
     ],
     "extra": {
       "eas": {

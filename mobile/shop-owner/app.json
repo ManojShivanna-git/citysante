@@ -32,7 +32,7 @@
     },
     "plugins": [
       "expo-secure-store",
-      ["expo-notifications", { "sounds": ["./assets/sounds/order_ring.wav"] }],
+      ["expo-notifications", { "sounds": ["./assets/sounds/new_order_flute.wav"] }],
       [
         "expo-camera",
         {

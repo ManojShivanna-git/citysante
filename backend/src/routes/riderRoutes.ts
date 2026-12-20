@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import {
-  toggleDuty, updateLocation, getRiderLocation,
+  toggleDuty, getDuty, updateLocation, getRiderLocation,
   getOnDutyRiders, getShopRiders, getMyShops,
   addRiderToShop, removeRiderFromShop, lookupRiderByPhone,
 } from '../controllers/riderController'
@@ -9,6 +9,7 @@ import { authenticate, authorize } from '../middleware/auth'
 const router = Router()
 
 router.patch('/duty',                    authenticate, authorize('rider'), toggleDuty)
+router.get  ('/duty',                    authenticate, authorize('rider'), getDuty)
 router.get  ('/my-shops',               authenticate, authorize('rider'), getMyShops)
 router.post ('/location',                authenticate, authorize('rider'), updateLocation)
 router.get  ('/:rider_id/location',      authenticate, getRiderLocation)

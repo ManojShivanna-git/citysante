@@ -5,7 +5,7 @@ import {
 } from 'react-native'
 import * as SecureStore from 'expo-secure-store'
 import { Ionicons } from '@expo/vector-icons'
-import { authApi, shopApi } from '../api/api'
+import { authApi, shopApi, apiErrorMessage } from '../api/api'
 import { useAuthStore } from '../store/authStore'
 
 const ORANGE = '#f97316'
@@ -46,7 +46,7 @@ export default function LoginScreen() {
       setStep('otp')
       startTimer()
     } catch (err: any) {
-      Alert.alert('Error', err?.response?.data?.message || 'Failed to send OTP.')
+      Alert.alert('Error', apiErrorMessage(err, 'Failed to send OTP.'))
     } finally { setLoading(false) }
   }
 

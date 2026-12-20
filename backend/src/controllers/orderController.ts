@@ -510,6 +510,19 @@ export const updateOrderStatus = async (req: AuthRequest, res: Response, next: N
       if (!riderCheck.rows[0].is_on_duty) {
         throw createError('This rider is off duty. Choose a rider who is on duty.', 400)
       }
+
+      // A rider can take several orders while still at the store (batching),
+      // but once he has picked up and left, no more orders can be added.
+      const onRoad = await query(
+        `SELECT 1 FROM orders
+          WHERE rider_id = $1 AND id <> $2
+            AND status IN ('picked_up','out_for_delivery')
+          LIMIT 1`,
+        [rider_id, order.id]
+      )
+      if (onRoad.rows.length > 0) {
+        throw createError('This rider has already left for delivery. Choose another rider.', 400)
+      }
     }
 
     const updateFields: string[] = ['status = $1', 'updated_at = NOW()']
@@ -576,7 +589,25 @@ export const updateOrderStatus = async (req: AuthRequest, res: Response, next: N
   }
 }
 
-// ─── Rider: Get Active Order ──────────────────────────────────────────────
+// ─── Rider: Get Active Orders (route-sorted) ──────────────────────────────
+// A rider can hold several orders while at the store. They are returned in
+// delivery-route order: nearest customer to the shop first, then each next
+// stop is the nearest remaining customer to the previous one.
+
+function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const R = 6371
+  const dLat = (b.lat - a.lat) * Math.PI / 180
+  const dLng = (b.lng - a.lng) * Math.PI / 180
+  const h = Math.sin(dLat / 2) ** 2 +
+    Math.cos(a.lat * Math.PI / 180) * Math.cos(b.lat * Math.PI / 180) * Math.sin(dLng / 2) ** 2
+  return 2 * R * Math.asin(Math.sqrt(h))
+}
+
+const num = (v: unknown): number | null => {
+  if (v === null || v === undefined || v === '') return null
+  const n = Number(v)
+  return isNaN(n) ? null : n
+}
 
 export const getRiderActiveOrder = async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
@@ -590,15 +621,54 @@ export const getRiderActiveOrder = async (req: AuthRequest, res: Response, next:
        JOIN users u ON u.id = o.customer_id
        WHERE o.rider_id = $1
          AND o.status IN ('assigned','picked_up','out_for_delivery')
-       ORDER BY o.updated_at DESC
-       LIMIT 1`,
+       ORDER BY o.assigned_at ASC NULLS LAST, o.created_at ASC`,
       [req.user?.userId]
     )
 
+    const rows: any[] = result.rows
+    const pointOf = (o: any) => {
+      const da = typeof o.delivery_address === 'string'
+        ? (() => { try { return JSON.parse(o.delivery_address) } catch { return null } })()
+        : o.delivery_address
+      const lat = num(da?.lat), lng = num(da?.lng)
+      return lat !== null && lng !== null ? { lat, lng } : null
+    }
+
+    // Start from the shop of the earliest order; greedy nearest-neighbour route.
+    const first = rows[0]
+    let cursor = first && num(first.shop_lat) !== null && num(first.shop_lng) !== null
+      ? { lat: num(first.shop_lat)!, lng: num(first.shop_lng)! }
+      : null
+
+    const remaining = [...rows]
+    const queue: any[] = []
+    while (remaining.length) {
+      let bestIdx = 0
+      let bestDist: number | null = null
+      if (cursor) {
+        remaining.forEach((o, i) => {
+          const p = pointOf(o)
+          if (!p) return
+          const d = haversineKm(cursor!, p)
+          if (bestDist === null || d < bestDist) { bestDist = d; bestIdx = i }
+        })
+      }
+      const [pick] = remaining.splice(bestIdx, 1)
+      const p = pointOf(pick)
+      queue.push({
+        ...pick,
+        stop_no:  queue.length + 1,
+        leg_km:   cursor && p ? Math.round(haversineKm(cursor, p) * 10) / 10 : null,
+        leg_from: queue.length === 0 ? 'shop' : 'previous',
+      })
+      if (p) cursor = p
+    }
+
     res.json({
       success: true,
-      message: result.rows.length ? 'Active order found' : 'No active order',
-      data: result.rows[0] || null,
+      message: queue.length ? 'Active orders found' : 'No active order',
+      data:    queue[0] || null,   // kept for older app builds
+      orders:  queue,
     })
   } catch (err) {
     next(err)
@@ -679,6 +749,32 @@ export const getShopOrderStats = async (req: AuthRequest, res: Response, next: N
 
     const result = await query(sql, [shopId])
     res.json({ success: true, data: result.rows })
+  } catch (err) {
+    next(err)
+  }
+}
+
+
+// ─── Rider: Delivery History ──────────────────────────────────────────────
+
+export const getRiderHistory = async (req: AuthRequest, res: Response, next: NextFunction) => {
+  try {
+    const page   = Math.max(1, Number(req.query.page) || 1)
+    const limit  = Math.min(50, Number(req.query.limit) || 20)
+    const offset = (page - 1) * limit
+
+    const result = await query(
+      `SELECT o.id, o.order_number, o.status, o.total_amount, o.created_at, o.delivered_at,
+              s.name AS shop_name, u.name AS customer_name
+         FROM orders o
+         JOIN shops s ON s.id = o.shop_id
+         JOIN users u ON u.id = o.customer_id
+        WHERE o.rider_id = $1 AND o.status = 'delivered'
+        ORDER BY COALESCE(o.delivered_at, o.updated_at) DESC
+        LIMIT $2 OFFSET $3`,
+      [req.user?.userId, limit, offset]
+    )
+    res.json({ success: true, message: 'Delivery history', data: result.rows, page, limit })
   } catch (err) {
     next(err)
   }

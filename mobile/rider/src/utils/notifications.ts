@@ -37,10 +37,10 @@ export async function registerForPushNotifications(): Promise<string | null> {
 
   if (Platform.OS === 'android') {
     try {
-      await Notifications.setNotificationChannelAsync('isanthe_new_deliveries', {
+      await Notifications.setNotificationChannelAsync('isanthe_new_deliveries_v3', {
         name: 'New Delivery Alarm',
         importance: Notifications.AndroidImportance.MAX,
-        sound: 'delivery_ring.wav',
+        sound: 'new_delivery_flute.wav',
         vibrationPattern: [0, 600, 300, 600, 300, 600, 300, 600],
         enableVibrate: true,
         enableLights: true,

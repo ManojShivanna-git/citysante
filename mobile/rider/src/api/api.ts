@@ -6,6 +6,18 @@ export const API_BASE = 'https://api.isanthe.com/api'
 // Socket.IO root (no /api suffix)
 export const SOCKET_BASE = API_BASE.replace(/\/api\/?$/, '')
 
+// Human-readable error: server message if the server answered, otherwise say we could not reach it
+// (with the technical code) so "works on Wi-Fi but not mobile data" problems are diagnosable.
+export function apiErrorMessage(err: any, fallback: string): string {
+  const msg = err?.response?.data?.message
+  if (msg) return msg
+  if (!err?.response) {
+    const code = err?.code || err?.message || 'unknown'
+    return `Cannot reach the server (${code}). Check your internet / that mobile data is allowed for this app, then try again.`
+  }
+  return `${fallback} (error ${err.response.status})`
+}
+
 const api = axios.create({ baseURL: API_BASE, timeout: 15000 })
 
 // ─── Attach access token to every request ─────────────────────────────────
@@ -79,7 +91,8 @@ export const authApi = {
 // ─── Rider ────────────────────────────────────────────────────────────────
 
 export const riderApi = {
-  toggleDuty: () => api.patch('/riders/duty'),
+  toggleDuty: (isOnDuty?: boolean) => api.patch('/riders/duty', isOnDuty === undefined ? {} : { is_on_duty: isOnDuty }),
+  getDuty: () => api.get('/riders/duty'),
   updateLocation: (lat: number, lng: number) =>
     api.post('/riders/location', { lat, lng }),
   getMyShops: () => api.get('/riders/my-shops'),
@@ -90,7 +103,7 @@ export const riderApi = {
 export const orderApi = {
   getActive: () => api.get('/orders/rider/active'),
   getHistory: (page = 1) =>
-    api.get('/orders/my', { params: { status: 'delivered', page, limit: 20 } }),
+    api.get('/orders/rider/history', { params: { page, limit: 20 } }),
   updateStatus: (id: string, status: string) =>
     api.patch(`/orders/${id}/status`, { status }),
 }

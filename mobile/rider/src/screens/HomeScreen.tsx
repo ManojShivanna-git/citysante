@@ -9,7 +9,7 @@ import * as Location from 'expo-location'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { io } from 'socket.io-client'
 
-import { riderApi, orderApi, API_BASE } from '../api/api'
+import { riderApi, orderApi, API_BASE, apiErrorMessage } from '../api/api'
 import { useAuthStore } from '../store/authStore'
 import { useOrderStore } from '../store/orderStore'
 import type { RootStackParamList } from '../navigation'
@@ -36,7 +36,7 @@ function formatAddress(addr: string | Record<string, string> | unknown): string 
 export default function HomeScreen() {
   const navigation = useNavigation<Nav>()
   const { user, isOnDuty, setOnDuty } = useAuthStore()
-  const { activeOrder, setActiveOrder } = useOrderStore()
+  const { orders, setOrders, setActiveOrder } = useOrderStore()
   const [togglingDuty, setTogglingDuty] = useState(false)
   const [loadingOrder, setLoadingOrder] = useState(true)
   const locationIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -44,14 +44,20 @@ export default function HomeScreen() {
   // Socket.IO ref — one persistent connection while on duty
   const socketRef           = useRef<ReturnType<typeof io> | null>(null)
   // Ref so the setInterval closure always sees the latest activeOrder
-  const activeOrderRef      = useRef(activeOrder)
-  useEffect(() => { activeOrderRef.current = activeOrder }, [activeOrder])
+  const ordersRef           = useRef(orders)
+  useEffect(() => { ordersRef.current = orders }, [orders])
+
+  // ── Load the real duty state from the server (login response doesn't carry it) ──
+  useEffect(() => {
+    riderApi.getDuty().then((r) => setOnDuty(!!r.data?.data?.is_on_duty)).catch(() => {})
+  }, [])
 
   // ── Poll for active order every 15s ──────────────────────────────────
   const fetchActiveOrder = useCallback(async () => {
     try {
       const res = await orderApi.getActive()
-      setActiveOrder(res.data.data ?? null)
+      const list: ActiveOrder[] = res.data.orders ?? (res.data.data ? [res.data.data] : [])
+      setOrders(list)
     } catch {}
     finally { setLoadingOrder(false) }
   }, [])
@@ -95,14 +101,11 @@ export default function HomeScreen() {
           await riderApi.updateLocation(lat, lng)
 
           // 2. Socket.IO → broadcasts location_update to the order room instantly
-          const orderId = activeOrderRef.current?.id
-          if (orderId && socket.connected) {
-            socket.emit('rider_location', {
-              rider_id: user?.id,
-              order_id: orderId,
-              lat,
-              lng,
-            })
+          // One emit per held order so every customer sees the rider move.
+          if (socket.connected) {
+            for (const o of ordersRef.current) {
+              socket.emit('rider_location', { rider_id: user?.id, order_id: o.id, lat, lng })
+            }
           }
         } catch {}
       }
@@ -119,16 +122,16 @@ export default function HomeScreen() {
   }, [isOnDuty])
 
   const handleToggleDuty = async () => {
-    if (activeOrder) {
-      Alert.alert('Active delivery', 'Complete your current delivery before going off duty.')
+    if (orders.length > 0) {
+      Alert.alert('Active delivery', 'Complete your current deliveries before going off duty.')
       return
     }
     setTogglingDuty(true)
     try {
-      const res = await riderApi.toggleDuty()
+      const res = await riderApi.toggleDuty(!isOnDuty)
       setOnDuty(res.data.data.is_on_duty)
     } catch (e: any) {
-      Alert.alert('Error', e?.response?.data?.message || 'Could not toggle duty')
+      Alert.alert('Error', apiErrorMessage(e, 'Could not toggle duty'))
     } finally { setTogglingDuty(false) }
   }
 
@@ -168,14 +171,23 @@ export default function HomeScreen() {
       </View>
 
       {/* Active order */}
-      <Text style={styles.sectionTitle}>Active Delivery</Text>
+      <Text style={styles.sectionTitle}>
+        {orders.length > 1 ? `Active Deliveries (${orders.length}) — in route order` : 'Active Delivery'}
+      </Text>
 
       {loadingOrder ? (
         <View style={styles.emptyCard}>
           <ActivityIndicator color={RED} />
         </View>
-      ) : activeOrder ? (
-        <ActiveOrderCard order={activeOrder} onPress={() => navigation.navigate('ActiveOrder')} />
+      ) : orders.length > 0 ? (
+        orders.map((o) => (
+          <ActiveOrderCard
+            key={o.id}
+            order={o}
+            showStop={orders.length > 1}
+            onPress={() => { setActiveOrder(o); navigation.navigate('ActiveOrder') }}
+          />
+        ))
       ) : (
         <View style={styles.emptyCard}>
           <Ionicons name="bicycle-outline" size={48} color="#d1d5db" />
@@ -189,7 +201,7 @@ export default function HomeScreen() {
   )
 }
 
-function ActiveOrderCard({ order, onPress }: { order: ActiveOrder; onPress: () => void }) {
+function ActiveOrderCard({ order, onPress, showStop }: { order: ActiveOrder; onPress: () => void; showStop?: boolean }) {
   const statusLabels: Record<string, string> = {
     assigned:         '📋 Assigned — Go pick up',
     picked_up:        '📦 Picked up — Head to customer',
@@ -197,6 +209,16 @@ function ActiveOrderCard({ order, onPress }: { order: ActiveOrder; onPress: () =
   }
   return (
     <TouchableOpacity style={styles.orderCard} onPress={onPress} activeOpacity={0.85}>
+      {showStop && (
+        <View style={styles.stopBadge}>
+          <Text style={styles.stopBadgeText}>
+            STOP {order.stop_no}
+            {order.leg_km != null
+              ? ` · ${order.leg_km} km ${order.leg_from === 'shop' ? 'from shop' : 'from previous stop'}`
+              : ''}
+          </Text>
+        </View>
+      )}
       <View style={styles.orderCardHeader}>
         <Text style={styles.orderNumber}>#{order.order_number}</Text>
         <Text style={styles.orderAmount}>₹{order.total_amount}</Text>
@@ -253,6 +275,8 @@ const styles = StyleSheet.create({
   emptySubtext: { fontSize: 13, color: '#9ca3af', marginTop: 4, textAlign: 'center' },
 
   orderCard:       { margin: 16, backgroundColor: '#fff', borderRadius: 16, padding: 18, borderWidth: 1.5, borderColor: '#fecaca', elevation: 2, shadowColor: RED, shadowOpacity: 0.1, shadowRadius: 8 },
+  stopBadge:       { alignSelf: 'flex-start', backgroundColor: '#fef2f2', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, marginBottom: 8 },
+  stopBadgeText:   { fontSize: 12, fontWeight: '800', color: RED },
   orderCardHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
   orderNumber:     { fontSize: 16, fontWeight: '800', color: '#111' },
   orderAmount:     { fontSize: 16, fontWeight: '700', color: RED },

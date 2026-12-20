@@ -359,7 +359,8 @@ field_agents       - field agent assignments and zones (Phase 2)
 | https://admin.isanthe.com | Admin panel |
 
 ### DNS
-- All domains managed on **Cloudflare** (proxy enabled)
+- All domains managed on **Cloudflare** (proxy enabled for `isanthe.com`, `shop`, `admin`)
+- **`api.isanthe.com` is DNS only (grey cloud, NOT proxied)** since Dec 2026: some mobile carriers blocked TCP to Cloudflare's proxy, so mobile apps failed with `ERR_NETWORK` on mobile data (worked on Wi-Fi). Do not turn the proxy back on for `api`.
 - SSL via **Let's Encrypt** (Certbot, auto-renews)
 
 ### Database on VM

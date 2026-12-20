@@ -14,6 +14,18 @@ export function getImageUrl(path?: string | null): string | undefined {
   return `${API_HOST}${path}`
 }
 
+// Human-readable error: server message if the server answered, otherwise say we could not reach it
+// (with the technical code) so "works on Wi-Fi but not mobile data" problems are diagnosable.
+export function apiErrorMessage(err: any, fallback: string): string {
+  const msg = err?.response?.data?.message
+  if (msg) return msg
+  if (!err?.response) {
+    const code = err?.code || err?.message || 'unknown'
+    return `Cannot reach the server (${code}). Check your internet / that mobile data is allowed for this app, then try again.`
+  }
+  return `${fallback} (error ${err.response.status})`
+}
+
 const api = axios.create({ baseURL: API_BASE, timeout: 15000 })
 
 // ─── Request interceptor — attach access token ────────────────────────────

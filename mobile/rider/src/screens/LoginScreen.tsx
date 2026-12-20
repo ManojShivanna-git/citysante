@@ -4,7 +4,7 @@ import {
   StyleSheet, ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView,
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { authApi } from '../api/api'
+import { authApi, apiErrorMessage } from '../api/api'
 import { useAuthStore } from '../store/authStore'
 
 const RED = '#dc2626'
@@ -41,7 +41,7 @@ export default function LoginScreen() {
       setStep('otp')
       startTimer()
     } catch (err: any) {
-      Alert.alert('Error', err?.response?.data?.message || 'Failed to send OTP. Try again.')
+      Alert.alert('Error', apiErrorMessage(err, 'Failed to send OTP. Try again.'))
     } finally { setLoading(false) }
   }
 

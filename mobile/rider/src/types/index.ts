@@ -33,6 +33,10 @@ export interface ActiveOrder {
   // Timestamps
   assigned_at: string
   created_at: string
+  // Route position (set by backend: nearest customer to shop first, then next-nearest)
+  stop_no?: number
+  leg_km?: number | null
+  leg_from?: 'shop' | 'previous'
   // Items
   items?: OrderItem[]
 }

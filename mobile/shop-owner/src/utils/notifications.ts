@@ -30,10 +30,10 @@ export async function registerForPushNotifications(): Promise<string | null> {
   if (finalStatus !== 'granted') return null
 
   if (Platform.OS === 'android') {
-    await Notifications.setNotificationChannelAsync('isanthe_new_orders', {
+    await Notifications.setNotificationChannelAsync('isanthe_new_orders_v3', {
       name: 'New Order Alarm',
       importance: Notifications.AndroidImportance.MAX,
-      sound: 'order_ring.wav',
+      sound: 'new_order_flute.wav',
       vibrationPattern: [0, 600, 300, 600, 300, 600, 300, 600],
       enableVibrate: true,
       enableLights: true,

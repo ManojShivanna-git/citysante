@@ -244,8 +244,8 @@ export async function notifyNewOrder(
 }
 
 // ─── Loud alarm-style alerts (repeated by alertRepeater until handled) ────
-export const ALARM_NEW_ORDER    = { channelId: 'isanthe_new_orders',     sound: 'order_ring.wav' }
-export const ALARM_NEW_DELIVERY = { channelId: 'isanthe_new_deliveries', sound: 'delivery_ring.wav' }
+export const ALARM_NEW_ORDER    = { channelId: 'isanthe_new_orders_v3',     sound: 'new_order_flute.wav' }
+export const ALARM_NEW_DELIVERY = { channelId: 'isanthe_new_deliveries_v3', sound: 'new_delivery_flute.wav' }
 
 export async function ringShopOwner(shopOwnerId: string, orderId: string, orderNum: string, customerName: string, amount: string) {
   const { title, body } = templates.new_order(orderNum, customerName, amount)
