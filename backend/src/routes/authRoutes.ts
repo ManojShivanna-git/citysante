@@ -4,7 +4,7 @@ import {
   register, login, refreshToken, logout,
   getMe, updateProfile, changePassword,
   sendOTP, verifyOTP, resendOTP, saveFcmToken, firebasePhoneLogin,
-  sendEmailOTP, verifyEmailOTP, devPhoneLogin,
+  sendEmailOTP, verifyEmailOTP,
 } from '../controllers/authController'
 import { authenticate } from '../middleware/auth'
 
@@ -46,9 +46,9 @@ const loginLimiter = rateLimit({
 // ── Firebase Phone Auth (customers) ─────────────────────────────────────
 router.post('/firebase-phone', otpSendLimiter, firebasePhoneLogin)
 
-// ── DEV ONLY: Temp login with hardcoded OTP 123456 ───────────────────────
-// TODO: Remove before public launch
-router.post('/dev-phone-login', devPhoneLogin)
+// NOTE: the old /dev-phone-login route (hardcoded OTP 123456 for ANY phone) was removed —
+// it let anyone log in as any existing user. Play reviewers use the single demo account
+// handled inside verifyOTP (phone 9000000000) instead.
 
 // ── Phone OTP auth ───────────────────────────────────────────────────────
 router.post('/send-otp',       otpSendLimiter,   sendOTP)
