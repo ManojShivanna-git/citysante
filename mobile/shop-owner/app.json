@@ -24,7 +24,6 @@
         "VIBRATE",
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.CAMERA",
-        "android.permission.RECORD_AUDIO",
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.ACCESS_COARSE_LOCATION"
       ],
@@ -32,11 +31,19 @@
     },
     "plugins": [
       "expo-secure-store",
-      ["expo-notifications", { "sounds": ["./assets/sounds/new_order_flute.wav"] }],
+      [
+        "expo-notifications",
+        {
+          "sounds": [
+            "./assets/sounds/new_order_flute.wav"
+          ]
+        }
+      ],
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow Isanthe to scan product barcodes."
+          "cameraPermission": "Allow Isanthe to scan product barcodes.",
+          "recordAudioAndroid": false
         }
       ],
       [
